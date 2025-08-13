@@ -1,12 +1,12 @@
-// components/MatchesTable.jsx
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Paper, Alert, Chip, Typography,
   Table, TableHead, TableRow, TableCell, TableBody, TableSortLabel, Stack, Button
 } from "@mui/material";
 import TableSkeleton from "@/components/state/TableSkeleton"; 
 import EmptyState from "@/components/state/EmptyState";
-import ErrorState from "@/components/state/ErrorState";    
+import ErrorState from "@/components/state/ErrorState";
+import useRetryAfter from "@/hooks/useRetryAfter";
 
 function timeAgo(ts) {
   if (!ts) return "";
@@ -19,26 +19,20 @@ function timeAgo(ts) {
 }
 
 export default function MatchesTable({
-  items = [],
-  loading = false,
-  error = null,              // { code, message, retryAfter? }
-  selectedId = null,
-  hasActiveFilters = false,
-  lastFetchedAt = null,
-  isStale = false,
-  isOffline = false,
-  onRetry,
-  onReloadRequests
+  items = [], loading = false, error = null,
+  selectedId = null, hasActiveFilters = false,
+  lastFetchedAt = null, isStale = false, isOffline = false,
+  onRetry, onReloadRequests
 }) {
   const [orderBy, setOrderBy] = useState("score");
   const [order, setOrder] = useState("desc");
+  const retryLeft = useRetryAfter(error);
 
   const handleSort = (key) => {
     if (orderBy === key) setOrder(order === "asc" ? "desc" : "asc");
     else { setOrderBy(key); setOrder("asc"); }
   };
 
-  // Support both { donor, score } and { organ, score }
   const getType = (m) => m?.organ?.type || m?.donor?.blood_type || m?.blood_type || "—";
   const getCity = (m) =>
     m?.organ?.location?.city ||
@@ -70,33 +64,6 @@ export default function MatchesTable({
     return rows;
   }, [items, orderBy, order]);
 
-  // 429 countdown
-  const [retryLeft, setRetryLeft] = useState(null);
-  useEffect(() => {
-    if (error?.code === 429 && Number.isFinite(error.retryAfter)) {
-      setRetryLeft(error.retryAfter);
-    } else {
-      setRetryLeft(null);
-    }
-  }, [error]);
-  useEffect(() => {
-    if (retryLeft == null) return;
-    const t = setInterval(() => setRetryLeft((x) => (x > 0 ? x - 1 : 0)), 1000);
-    return () => clearInterval(t);
-  }, [retryLeft]);
-
-  const renderStatusChip = (s) => {
-    const val = (s || "").toLowerCase();
-    let color = "default";
-    if (["ready", "compatible", "ok", "available", "donor"].includes(val)) color = "success";
-    else if (["pending", "review", "matching"].includes(val)) color = "warning";
-    else if (["expired", "rejected", "unavailable"].includes(val)) color = "error";
-    return <Chip label={s || "—"} color={color} size="small" />;
-  };
-
-  const formatDate = (iso) => (iso ? new Date(iso).toLocaleString() : "—");
-
-  // ---- TOP-LEVEL STATES ----
   return (
     <Paper sx={{ p: 2, minHeight: 260 }}>
       <Stack direction="row" alignItems="center" justifyContent="space-between">
@@ -120,19 +87,11 @@ export default function MatchesTable({
       {loading && <TableSkeleton />}
 
       {!loading && error && (() => {
-        // Specialized errors
         const code = error.code;
         if (code === 'NETWORK') {
-          return (
-            <ErrorState
-              message="Cannot reach the API (is the backend running on http://localhost:3001?)."
-              onRetry={onRetry}
-            />
-          );
+          return <ErrorState message="Cannot reach the API (is the backend running on http://localhost:3001?)." onRetry={onRetry} />;
         }
-        if (code === 'TIMEOUT') {
-          return <ErrorState message="The match request timed out. Try again." onRetry={onRetry} />;
-        }
+        if (code === 'TIMEOUT') return <ErrorState message="The match request timed out. Try again." onRetry={onRetry} />;
         if (code === 404) {
           return (
             <Stack spacing={1} sx={{ mt: 1 }}>
@@ -150,26 +109,19 @@ export default function MatchesTable({
               <Alert severity="warning">
                 Rate limited. {retryLeft ? `Retry in ${retryLeft}s.` : 'Please wait before retrying.'}
               </Alert>
-              <Button variant="outlined" disabled={retryLeft > 0} onClick={onRetry}>
-                Retry
-              </Button>
+              <Button variant="outlined" disabled={retryLeft > 0} onClick={onRetry}>Retry</Button>
             </Stack>
           );
         }
-        // 5xx or anything else
         return <ErrorState message={error.message || "Server error"} onRetry={onRetry} />;
       })()}
 
       {!loading && !error && selectedId && items && items.length === 0 && (
         <EmptyState
           title={hasActiveFilters ? "No results with current filters" : "No matches"}
-          subtitle={
-            hasActiveFilters
-              ? "No results for your filters. Try clearing them."
-              : "No compatible donors/organs found for this request."
-          }
+          subtitle={hasActiveFilters ? "No results for your filters. Try clearing them." : "No compatible donors/organs found for this request."}
           actionLabel={hasActiveFilters ? "Reset filters" : undefined}
-          onAction={() => { /* clear your filters */ }}
+          onAction={() => {}}
         />
       )}
 
@@ -177,67 +129,42 @@ export default function MatchesTable({
         <Table size="small" sx={{ mt: 1 }}>
           <TableHead>
             <TableRow>
-              <TableCell sortDirection={orderBy === "score" ? order : false}>
-                <TableSortLabel
-                  active={orderBy === "score"}
-                  direction={orderBy === "score" ? order : "asc"}
-                  onClick={() => handleSort("score")}
-                >
-                  Score
-                </TableSortLabel>
-              </TableCell>
-              <TableCell sortDirection={orderBy === "type" ? order : false}>
-                <TableSortLabel
-                  active={orderBy === "type"}
-                  direction={orderBy === "type" ? order : "asc"}
-                  onClick={() => handleSort("type")}
-                >
-                  Type
-                </TableSortLabel>
-              </TableCell>
-              <TableCell sortDirection={orderBy === "city" ? order : false}>
-                <TableSortLabel
-                  active={orderBy === "city"}
-                  direction={orderBy === "city" ? order : "asc"}
-                  onClick={() => handleSort("city")}
-                >
-                  City
-                </TableSortLabel>
-              </TableCell>
-              <TableCell sortDirection={orderBy === "viableUntil" ? order : false}>
-                <TableSortLabel
-                  active={orderBy === "viableUntil"}
-                  direction={orderBy === "viableUntil" ? order : "asc"}
-                  onClick={() => handleSort("viableUntil")}
-                >
-                  Viable Until
-                </TableSortLabel>
-              </TableCell>
-              <TableCell sortDirection={orderBy === "status" ? order : false}>
-                <TableSortLabel
-                  active={orderBy === "status"}
-                  direction={orderBy === "status" ? order : "asc"}
-                  onClick={() => handleSort("status")}
-                >
-                  Status
-                </TableSortLabel>
-              </TableCell>
+              {[
+                ['score','Score'],['type','Type'],['city','City'],['viableUntil','Viable Until'],['status','Status']
+              ].map(([key,label]) => (
+                <TableCell key={key} sortDirection={orderBy === key ? order : false}>
+                  <TableSortLabel
+                    active={orderBy === key}
+                    direction={orderBy === key ? order : 'asc'}
+                    onClick={() => handleSort(key)}
+                  >
+                    {label}
+                  </TableSortLabel>
+                </TableCell>
+              ))}
             </TableRow>
           </TableHead>
-
           <TableBody>
             {sorted.map((m, i) => {
               const type   = getType(m);
               const city   = getCity(m);
-              const viable = formatDate(getViableUntil(m));
+              const viable = getViableUntil(m) ? new Date(getViableUntil(m)).toLocaleString() : '—';
               const status = getStatus(m);
+              const chipColor = ['ready','compatible','ok','available','donor'].includes((status||'').toLowerCase())
+                ? 'success'
+                : ['pending','review','matching'].includes((status||'').toLowerCase())
+                ? 'warning'
+                : ['expired','rejected','unavailable'].includes((status||'').toLowerCase())
+                ? 'error'
+                : 'default';
+
               return (
                 <TableRow key={i}>
                   <TableCell><Chip label={m.score ?? "—"} size="small" variant="outlined" /></TableCell>
                   <TableCell>{type}</TableCell>
                   <TableCell>{city}</TableCell>
                   <TableCell>{viable}</TableCell>
-                  <TableCell>{renderStatusChip(status)}</TableCell>
+                  <TableCell><Chip label={status || '—'} color={chipColor} size="small" /></TableCell>
                 </TableRow>
               );
             })}

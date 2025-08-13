@@ -4,7 +4,8 @@ import donorsReducer    from '@/features/donors/donorsSlice.js';
 import requestsReducer  from '@/features/requests/requestsSlice.js';
 import inventoryReducer from '@/features/inventory/inventorySlice.js';
 import fridgesReducer   from '@/features/fridges/fridgesSlice.js';
-import simReducer       from '@/store/simSlice'; // if you’re using sim
+import simReducer       from '@/store/simSlice';
+import authReducer      from '@/features/auth/authSlice.js';   // <-- add
 
 const store = configureStore({
   reducer: {
@@ -12,7 +13,8 @@ const store = configureStore({
     requests:  requestsReducer,
     inventory: inventoryReducer,
     fridges:   fridgesReducer,
-    sim:       simReducer,   // remove this line if you don’t want sim
+    sim:       simReducer,
+    auth:      authReducer,     // <-- add
   },
 });
 

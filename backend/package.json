@@ -1,0 +1,23 @@
+{
+  "name": "bloodbank-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/index.js",
+    "start": "node src/index.js",
+    "test": "jest --ci",
+    "seed": "node src/seed.js"
+  },
+  "dependencies": {
+    "@faker-js/faker": "^9.9.0",
+    "cors": "^2.8.5",
+    "express": "^4.19.2",
+    "morgan": "^1.10.0",
+    "nanoid": "^5.0.7",
+    "seedrandom": "^3.0.5"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0"
+  }
+}

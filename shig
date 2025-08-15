@@ -1,0 +1,1543 @@
+// File: src/main.tsx
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import { Provider } from 'react-redux';
+import { BrowserRouter } from 'react-router-dom';
+import App from './App';
+import store from './store/store';
+
+const mount = document.getElementById('root');
+if (!mount) {
+  // Why: fail fast with a clear message if #root is missing.
+  throw new Error('Root element with id "root" not found');
+}
+
+ReactDOM.createRoot(mount as HTMLElement).render(
+  <React.StrictMode>
+    <Provider store={store}>
+      <BrowserRouter>
+        <App />
+      </BrowserRouter>
+    </Provider>
+  </React.StrictMode>
+);
+
+// File: src/App.tsx
+import { CssBaseline, Container } from '@mui/material';
+import { Routes, Route, Navigate } from 'react-router-dom';
+import Dashboard from './pages/Dashboard';
+import AppLayout from './components/layouts/AppLayout';
+import Donors from './pages/Donors';
+import Requests from './pages/Requests';
+import InventoryBlood from './pages/InventoryBlood';
+import InventoryOrgans from './pages/InventoryOrgans';
+import Nav from './components/Nav';
+import Fridges from './pages/Fridges';
+import FridgeDetails from './pages/FridgeDetails';
+import Login from './pages/Login';
+import Unauthorized from './pages/Unauthorized';
+import RequireAuth from './components/RequireAuth';
+import { ROLES, PERMS } from './utils/roles';
+
+export default function App() {
+  return (
+    <AppLayout>
+      <CssBaseline />
+      <Nav />
+      <Container sx={{ py: 3 }}>
+        <Routes>
+          <Route path="/" element={<Navigate to="/dashboard" replace />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/unauthorized" element={<Unauthorized />} />
+
+          <Route
+            path="/dashboard"
+            element={
+              <RequireAuth roles={ALL_ROLES}>
+                <Dashboard />
+              </RequireAuth>
+            }
+          />
+
+          <Route
+            path="/donors"
+            element={
+              <RequireAuth roles={PERMS.VIEW_DONORS}>
+                <Donors />
+              </RequireAuth>
+            }
+          />
+
+          <Route
+            path="/requests"
+            element={
+              <RequireAuth roles={PERMS.VIEW_REQUESTS}>
+                <Requests />
+              </RequireAuth>
+            }
+          />
+
+          <Route
+            path="/inventory/blood"
+            element={
+              <RequireAuth roles={PERMS.VIEW_INVENTORY}>
+                <InventoryBlood />
+              </RequireAuth>
+            }
+          />
+
+          <Route
+            path="/inventory/organs"
+            element={
+              <RequireAuth roles={PERMS.VIEW_INVENTORY}>
+                <InventoryOrgans />
+              </RequireAuth>
+            }
+          />
+
+          <Route
+            path="/fridges"
+            element={
+              <RequireAuth roles={PERMS.VIEW_FRIDGES}>
+                <Fridges />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/fridges/:id"
+            element={
+              <RequireAuth roles={PERMS.VIEW_FRIDGES}>
+                <FridgeDetails />
+              </RequireAuth>
+            }
+          />
+        </Routes>
+      </Container>
+    </AppLayout>
+  );
+}
+
+// File: src/utils/simQS.ts
+export interface SimOptions {
+  delayMs?: number;
+  failCode?: number | null;
+  empty?: boolean;
+  rateAfter?: number | null;
+  flaky?: number; // 0..1
+  timeout?: boolean;
+}
+
+export function buildSimQS(sim?: SimOptions): string {
+  const p = new URLSearchParams();
+  if (sim?.delayMs) p.set('delay', String(sim.delayMs));
+  if (sim?.failCode) p.set('fail', String(sim.failCode));
+  if (sim?.empty) p.set('empty', '1');
+  if (sim?.rateAfter) p.set('rate', String(sim.rateAfter));
+  if (sim?.flaky) p.set('flaky', String(sim.flaky));
+  if (sim?.timeout) p.set('timeout', '1');
+  const s = p.toString();
+  return s ? `?${s}` : '';
+}
+
+// File: src/utils/roles.ts
+export type Role = 'admin' | 'doctor' | 'user';
+
+export const ROLES = {
+  ADMIN: 'admin',
+  DOCTOR: 'doctor',
+  USER: 'user',
+} as const;
+
+export const ALL_ROLES: Role[] = ['admin', 'doctor', 'user'];
+
+export const PERMS: Record<
+  'VIEW_DONORS' | 'VIEW_REQUESTS' | 'VIEW_INVENTORY' | 'VIEW_FRIDGES',
+  Role[]
+> = {
+  VIEW_DONORS: ['admin', 'doctor'],
+  VIEW_REQUESTS: ['admin', 'doctor'],
+  VIEW_INVENTORY: ['admin', 'doctor'],
+  VIEW_FRIDGES: ['admin'], // fridge admin-only (change if you like)
+};
+
+export const can = (userRoles: Role[] | undefined, allowed: Role[] | undefined): boolean =>
+  !allowed?.length || !!userRoles?.some((r) => allowed.includes(r));
+
+// File: src/utils/http.ts
+export type NormalizedError = {
+  code: 'TIMEOUT' | 'NETWORK' | number;
+  message: string;
+  retryAfter?: number;
+};
+
+// normalize axios-style errors into a consistent shape
+export function normalizeError(err: unknown): NormalizedError {
+  const e = err as any; // Why: support plain errors and Axios errors without importing axios types.
+  const timeout = e?.code === 'ECONNABORTED';
+  const status: number | undefined = e?.response?.status;
+  const h: Record<string, string | undefined> = e?.response?.headers || {};
+  const ra = h['retry-after'];
+  const retryAfter = ra ? parseInt(String(ra), 10) : undefined;
+
+  if (timeout) return { code: 'TIMEOUT', message: 'Request timed out', retryAfter };
+  if (status) {
+    const msg: string = e?.response?.data?.error || e?.message || `HTTP ${status}`;
+    return { code: status, message: msg, retryAfter };
+  }
+  return { code: 'NETWORK', message: 'Cannot reach server. Is the backend running?' };
+}
+
+// File: src/api.ts
+import axios, { AxiosInstance } from 'axios';
+
+const api: AxiosInstance = axios.create({
+  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:3001/api',
+});
+
+// Interceptor to include auth on every request
+api.interceptors.request.use((config) => {
+  const auth = JSON.parse(localStorage.getItem('auth_state') || 'null');
+  const token: string | undefined = auth?.token;
+  const role: string | undefined = auth?.roles?.[0];
+
+  if (token) (config.headers as any)['Authorization'] = `Bearer ${token}`;
+  if (role) (config.headers as any)['x-role'] = role; // simple demo; align with your backend later
+
+  return config;
+});
+
+export const FridgeAPI = {
+  list: () => api.get('/fridges'),
+  readings: (id: string | number) => api.get(`/fridges/${id}/readings`),
+  addReading: (id: string | number, payload: unknown) => api.post(`/fridges/${id}/readings`, payload),
+  energy: (id: string | number, year: number, month: number) =>
+    api.get(`/fridges/${id}/energy`, { params: { year, month } }),
+  status: (id: string | number) => api.get(`/fridges/${id}/status`),
+};
+
+export default api;
+
+// File: src/store/store.ts
+import { configureStore } from '@reduxjs/toolkit';
+import donorsReducer from '@/features/donors/donorsSlice';
+import requestsReducer from '@/features/requests/requestsSlice';
+import inventoryReducer from '@/features/inventory/inventorySlice';
+import fridgesReducer from '@/features/fridges/fridgesSlice';
+import simReducer from '@/store/simSlice';
+import authReducer from '@/features/auth/authSlice';
+
+const store = configureStore({
+  reducer: {
+    donors: donorsReducer,
+    requests: requestsReducer,
+    inventory: inventoryReducer,
+    fridges: fridgesReducer,
+    sim: simReducer,
+    auth: authReducer,
+  },
+});
+
+export type RootState = ReturnType<typeof store.getState>;
+export type AppDispatch = typeof store.dispatch;
+export default store;
+
+// File: src/store/simSlice.ts
+import { createSlice, PayloadAction } from '@reduxjs/toolkit';
+import type { RootState } from '@/store/store';
+
+export interface SimState {
+  delayMs: number;
+  failCode: number | null;
+  empty: boolean;
+  rateAfter: number | null; // seconds for 429 Retry-After
+  flaky: number; // 0..1 probability of 503
+  timeout: boolean;
+  offline: boolean;
+}
+
+const initialState: SimState = {
+  delayMs: 0,
+  failCode: null,
+  empty: false,
+  rateAfter: null,
+  flaky: 0,
+  timeout: false,
+  offline: false,
+};
+
+const sim = createSlice({
+  name: 'sim',
+  initialState,
+  reducers: {
+    setDelay: (s, a: PayloadAction<number | undefined>) => {
+      s.delayMs = +((a.payload ?? 0) as number) || 0;
+    },
+    setFail: (s, a: PayloadAction<number | null | undefined>) => {
+      s.failCode = a.payload ?? null;
+    },
+    setEmpty: (s, a: PayloadAction<boolean | undefined>) => {
+      s.empty = !!a.payload;
+    },
+    setRateAfter: (s, a: PayloadAction<number | null | undefined>) => {
+      s.rateAfter = a.payload ?? null;
+    },
+    setFlaky: (s, a: PayloadAction<number | undefined>) => {
+      s.flaky = +(a.payload ?? 0) || 0;
+    },
+    setTimeoutSim: (s, a: PayloadAction<boolean | undefined>) => {
+      s.timeout = !!a.payload;
+    },
+    setOffline: (s, a: PayloadAction<boolean | undefined>) => {
+      s.offline = !!a.payload;
+    },
+  },
+});
+
+export const {
+  setDelay,
+  setFail,
+  setEmpty,
+  setRateAfter,
+  setFlaky,
+  setTimeoutSim,
+  setOffline,
+} = sim.actions;
+
+export const selectSim = (state: RootState) => state.sim;
+export default sim.reducer;
+
+// File: src/store/hooks.ts
+import { TypedUseSelectorHook, useDispatch, useSelector } from 'react-redux';
+import type { RootState, AppDispatch } from './store';
+
+export const useAppDispatch: () => AppDispatch = useDispatch;
+export const useAppSelector: TypedUseSelectorHook<RootState> = useSelector;
+
+// File: src/pages/Unauthorized.tsx
+import { Stack, Typography, Button } from '@mui/material';
+import { Link as RouterLink } from 'react-router-dom';
+
+export default function Unauthorized() {
+  return (
+    <Stack alignItems="center" mt={6} gap={2}>
+      <Typography variant="h5">Unauthorized</Typography>
+      <Typography color="text.secondary">
+        You don’t have permission to view this page.
+      </Typography>
+      <Button component={RouterLink} to="/dashboard" variant="outlined">
+        Go to Dashboard
+      </Button>
+    </Stack>
+  );
+}
+
+// File: src/pages/Login.tsx
+import { useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import {
+  Button,
+  Card,
+  CardContent,
+  FormControl,
+  InputLabel,
+  MenuItem,
+  Select,
+  Stack,
+  Typography,
+  SelectChangeEvent,
+} from '@mui/material';
+import { loginAsRole, selectAuth } from '@/features/auth/authSlice';
+import { ROLES, Role } from '@/utils/roles';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
+
+export default function Login() {
+  const [role, setRole] = useState<Role>(ROLES.USER);
+  const dispatch = useAppDispatch();
+  const nav = useNavigate();
+  const loc = useLocation();
+  const { user } = useAppSelector(selectAuth);
+
+  const onLogin = () => {
+    dispatch(loginAsRole(role) as any); // Why: action typing depends on your authSlice; keeping flexible.
+    const to = (loc.state as any)?.from?.pathname || '/dashboard';
+    nav(to, { replace: true });
+  };
+
+  if (user) nav('/dashboard', { replace: true });
+
+  const onChange = (e: SelectChangeEvent<string>) => setRole(e.target.value as Role);
+
+  return (
+    <Stack alignItems="center" mt={6}>
+      <Card sx={{ minWidth: 360 }}>
+        <CardContent>
+          <Typography variant="h6" gutterBottom>
+            Sign in (Demo)
+          </Typography>
+          <Stack gap={2}>
+            <FormControl fullWidth>
+              <InputLabel id="role-label">Role</InputLabel>
+              <Select<Role>
+                labelId="role-label"
+                label="Role"
+                value={role}
+                onChange={onChange}
+              >
+                <MenuItem value={ROLES.ADMIN}>Admin</MenuItem>
+                <MenuItem value={ROLES.DOCTOR}>Doctor</MenuItem>
+                <MenuItem value={ROLES.USER}>User</MenuItem>
+              </Select>
+            </FormControl>
+            <Button variant="contained" onClick={onLogin}>
+              Continue
+            </Button>
+          </Stack>
+        </CardContent>
+      </Card>
+    </Stack>
+  );
+}
+
+// File: src/vite-env.d.ts
+/// <reference types="vite/client" />
+
+interface ImportMetaEnv {
+  readonly VITE_API_URL?: string;
+}
+
+interface ImportMeta {
+  readonly env: ImportMetaEnv;
+}
+
+// File: tsconfig.json (place at project root)
+// {
+//   "compilerOptions": {
+//     "target": "ES2021",
+//     "module": "ESNext",
+//     "moduleResolution": "bundler",
+//     "jsx": "react-jsx",
+//     "strict": true,
+//     "skipLibCheck": true,
+//     "allowJs": true,
+//     "noEmit": true,
+//     "baseUrl": ".",
+//     "paths": {
+//       "@/*": ["src/*"]
+//     },
+//     "lib": ["ES2021", "DOM", "DOM.Iterable"],
+//     "types": ["vite/client", "node"]
+//   },
+//   "include": ["src"]
+// }
+
+
+// File: src/pages/Requests.tsx
+import { useMemo, useState } from 'react';
+import { Alert, Grid, Stack, Typography } from '@mui/material';
+import { useAppSelector } from '@/store/hooks';
+import { selectSim } from '@/store/simSlice';
+import api from '@/api';
+import MatchesTable from '@/components/MatchesTable';
+import RequestList from '@/components/RequestList';
+import { buildSimQS } from '@/utils/simQS';
+import { normalizeError, type NormalizedError } from '@/utils/http';
+import useApiList from '@/hooks/useApiList';
+import useOnlineStatus from '@/hooks/useOnlineStatus';
+
+interface RequestItem { id: string; [k: string]: unknown }
+interface MatchItem { id?: string; [k: string]: unknown }
+
+export default function Requests() {
+  const sim = useAppSelector(selectSim);
+  const isOffline = useOnlineStatus();
+
+  // left list
+  const [selected, setSelected] = useState<string | null>(null);
+  const {
+    items: requests,
+    loading: rLoading,
+    error: rError,
+    reload: reloadRequests,
+  } = (useApiList(
+    '/requests',
+    [sim?.delayMs, sim?.failCode, sim?.empty, sim?.rateAfter, sim?.flaky, sim?.timeout, sim?.offline],
+    { sim, selectFirstCb: (first: RequestItem) => setSelected((prev) => prev ?? String(first.id)) }
+  ) as any) as {
+    items: RequestItem[];
+    loading: boolean;
+    error: any;
+    reload: () => void;
+  };
+
+  // right table
+  const [matches, setMatches] = useState<MatchItem[]>([]);
+  const [mLoading, setMLoading] = useState(false);
+  const [mError, setMError] = useState<NormalizedError | null>(null);
+  const [lastFetchedAt, setLastFetchedAt] = useState<number | null>(null);
+
+  const onMatch = async (reqId: string) => {
+    setSelected(reqId);
+    setMLoading(true);
+    setMError(null);
+    try {
+      if (sim?.offline) {
+        setMError({ code: 'NETWORK', message: 'Simulated offline' });
+        return;
+      }
+      const qs = buildSimQS(sim);
+      const { data } = await api.post(`/requests/${reqId}/match${qs}`);
+      const list = Array.isArray(data) ? (data as MatchItem[]) : (data?.matches as MatchItem[]);
+      setMatches(list || []);
+      setLastFetchedAt(Date.now());
+    } catch (err) {
+      setMatches([]);
+      setMError(normalizeError(err));
+    } finally {
+      setMLoading(false);
+    }
+  };
+
+  const isStale = useMemo(() => !!lastFetchedAt && Date.now() - lastFetchedAt > 180000, [lastFetchedAt]);
+
+  return (
+    <Stack gap={2}>
+      <Typography variant="h6">Requests</Typography>
+
+      {(isOffline || sim?.offline) && (
+        <Alert severity="warning" sx={{ mb: 1 }}>
+          You’re offline{sim?.offline ? ' (simulated)' : ''}. Showing cached data if available.
+        </Alert>
+      )}
+
+      <Grid container spacing={2}>
+        <Grid item xs={12} md={4}>
+          <RequestList
+            items={requests}
+            loading={rLoading}
+            error={rError}
+            selectedId={selected}
+            onSelect={setSelected}
+            onMatch={onMatch}
+            onRetry={reloadRequests}
+          />
+        </Grid>
+
+        <Grid item xs={12} md={8}>
+          <MatchesTable
+            items={matches}
+            loading={mLoading}
+            error={mError}
+            onRetry={() => selected && onMatch(selected)}
+            hasActiveFilters={false}
+            selectedId={selected}
+            lastFetchedAt={lastFetchedAt}
+            isStale={!!isStale}
+            isOffline={isOffline || !!sim?.offline}
+            onReloadRequests={reloadRequests}
+          />
+        </Grid>
+      </Grid>
+    </Stack>
+  );
+}
+
+// File: src/pages/InventoryOrgans.tsx
+import { useMemo, useState } from 'react';
+import { Alert, Chip, LinearProgress, Paper, Stack, Table, TableBody, TableCell, TableHead, TableRow, TableSortLabel, Typography } from '@mui/material';
+import { useAppSelector } from '@/store/hooks';
+import { selectSim } from '@/store/simSlice';
+import useApiList from '@/hooks/useApiList';
+import useOnlineStatus from '@/hooks/useOnlineStatus';
+import TableSkeleton from '@/components/state/TableSkeleton';
+import EmptyState from '@/components/state/EmptyState';
+import ErrorState from '@/components/state/ErrorState';
+
+interface Organ {
+  id: string;
+  type?: string;
+  donor_blood_type?: string;
+  location?: { city?: string };
+  retrieved_at?: string;
+  viable_until?: string;
+  status?: string;
+}
+
+type OrderKey = 'id' | 'type' | 'donor_blood' | 'city' | 'retrieved_at' | 'viable_until' | 'status';
+\export default function InventoryOrgans() {
+  const sim = useAppSelector(selectSim);
+  const isOffline = useOnlineStatus();
+
+  const simDeps = [sim?.delayMs, sim?.failCode, sim?.empty, sim?.rateAfter, sim?.flaky, sim?.timeout, sim?.offline];
+
+  const path = '/organs?status=available';
+  const { items: organs, loading, error, reload } = (useApiList(path, simDeps, { sim }) as any) as {
+    items: Organ[];
+    loading: boolean;
+    error: any;
+    reload: () => void;
+  };
+
+  const [orderBy, setOrderBy] = useState<OrderKey>('viable_until');
+  const [order, setOrder] = useState<'asc' | 'desc'>('asc');
+  const handleSort = (key: OrderKey) => {
+    if (orderBy === key) setOrder(order === 'asc' ? 'desc' : 'asc');
+    else {
+      setOrderBy(key);
+      setOrder('asc');
+    }
+  };
+
+  const getVal = (o: Organ, key: OrderKey): string | number => {
+    switch (key) {
+      case 'id':
+        return o?.id || '';
+      case 'type':
+        return (o?.type || '').toLowerCase();
+      case 'donor_blood':
+        return o?.donor_blood_type || '';
+      case 'city':
+        return (o?.location?.city || '').toLowerCase();
+      case 'retrieved_at':
+        return o?.retrieved_at ? new Date(o.retrieved_at).getTime() : 0;
+      case 'viable_until':
+        return o?.viable_until ? new Date(o.viable_until).getTime() : 0;
+      case 'status':
+        return (o?.status || '').toLowerCase();
+      default:
+        return '';
+    }
+  };
+
+  const sorted = useMemo(() => {
+    const rows = Array.isArray(organs) ? [...organs] : [];
+    rows.sort((a, b) => {
+      const av = getVal(a, orderBy);
+      const bv = getVal(b, orderBy);
+      if (av < bv) return order === 'asc' ? -1 : 1;
+      if (av > bv) return order === 'asc' ? 1 : -1;
+      return 0;
+    });
+    return rows;
+  }, [organs, orderBy, order]);
+
+  const formatDT = (iso?: string) => (iso ? new Date(iso).toLocaleString() : '—');
+  const statusChip = (s?: string) => {
+    const v = (s || '').toLowerCase();
+    const color: 'default' | 'success' | 'warning' | 'error' =
+      ['ready', 'available', 'ok', 'compatible'].includes(v)
+        ? 'success'
+        : ['pending', 'review', 'matching'].includes(v)
+        ? 'warning'
+        : ['expired', 'rejected', 'unavailable'].includes(v)
+        ? 'error'
+        : 'default';
+    return <Chip label={s || '—'} color={color} size="small" />;
+  };
+
+  return (
+    <Stack gap={2}>
+      <Typography variant="h6">Available Organs</Typography>
+
+      {loading && <LinearProgress sx={{ height: 3, borderRadius: 1 }} />}
+
+      {(isOffline || sim?.offline) && (
+        <Alert severity="warning">You’re offline{sim?.offline ? ' (simulated)' : ''}. Showing cached data if available.</Alert>
+      )}
+
+      <Paper sx={{ p: 2 }}>
+        {loading && <TableSkeleton rows={6} cols={7} />}
+
+        {!loading && error && <ErrorState message={error.message || 'Failed to load organs.'} onRetry={reload} />}
+
+        {!loading && !error && (!sorted || sorted.length === 0) && (
+          <EmptyState
+            title="No organs available"
+            subtitle="Try refreshing or adjust your simulation settings."
+            actionLabel="Refresh"
+            onAction={reload}
+          />
+        )}
+
+        {!loading && !error && sorted && sorted.length > 0 && (
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                {(
+                  [
+                    ['id', 'ID'],
+                    ['type', 'Type'],
+                    ['donor_blood', 'Donor Blood'],
+                    ['city', 'Location'],
+                    ['retrieved_at', 'Retrieved'],
+                    ['viable_until', 'Viable Until'],
+                    ['status', 'Status'],
+                  ] as [OrderKey, string][]
+                ).map(([key, label]) => (
+                  <TableCell key={key} sortDirection={orderBy === key ? order : false}>
+                    <TableSortLabel active={orderBy === key} direction={orderBy === key ? order : 'asc'} onClick={() => handleSort(key)}>
+                      {label}
+                    </TableSortLabel>
+                  </TableCell>
+                ))}
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {sorted.map((o) => (
+                <TableRow key={o.id}>
+                  <TableCell>{(o.id as any)?.slice?.(-6) || '—'}</TableCell>
+                  <TableCell>{o.type || '—'}</TableCell>
+                  <TableCell>{o.donor_blood_type || '—'}</TableCell>
+                  <TableCell>{o.location?.city || '—'}</TableCell>
+                  <TableCell>{formatDT(o.retrieved_at)}</TableCell>
+                  <TableCell>{formatDT(o.viable_until)}</TableCell>
+                  <TableCell>{statusChip(o.status)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </Paper>
+    </Stack>
+  );
+}
+
+// File: src/pages/InventoryBlood.tsx
+import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  FormControl,
+  InputLabel,
+  LinearProgress,
+  MenuItem,
+  Paper,
+  Select,
+  SelectChangeEvent,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+  TableSortLabel,
+  Typography,
+} from '@mui/material';
+import { useAppSelector } from '@/store/hooks';
+import { selectSim } from '@/store/simSlice';
+import useApiList from '@/hooks/useApiList';
+import useOnlineStatus from '@/hooks/useOnlineStatus';
+import TableSkeleton from '@/components/state/TableSkeleton';
+import EmptyState from '@/components/state/EmptyState';
+import ErrorState from '@/components/state/ErrorState';
+
+const BLOOD_TYPES = ['O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+'] as const;
+type BloodType = typeof BLOOD_TYPES[number];
+const STATUSES = ['available', 'reserved', 'used'] as const;
+
+type Status = '' | (typeof STATUSES)[number];
+
+const THRESHOLD: Record<BloodType, number> = {
+  'O-': 3,
+  'O+': 4,
+  'A-': 3,
+  'A+': 4,
+  'B-': 2,
+  'B+': 3,
+  'AB-': 2,
+  'AB+': 2,
+};
+
+interface BloodUnit {
+  id: string;
+  blood_type: BloodType;
+  collected_at: string;
+  expires_at: string;
+  status: (typeof STATUSES)[number];
+  fridge_id?: string;
+}
+
+interface FridgeRef { id: string; name?: string }
+
+function daysLeft(expiresAt: string) {
+  const ms = new Date(expiresAt).getTime() - Date.now();
+  return Math.floor(ms / 86400000);
+}
+
+function statusChip(s: string) {
+  if (s === 'available') return <Chip label="available" size="small" color="success" variant="outlined" />;
+  if (s === 'reserved') return <Chip label="reserved" color="warning" size="small" />;
+  if (s === 'used') return <Chip label="used" size="small" />;
+  return <Chip label={s || '—'} size="small" />;
+}
+
+export default function InventoryBlood() {
+  const navigate = useNavigate();
+  const sim = useAppSelector(selectSim);
+  const isOffline = useOnlineStatus();
+
+  const simDeps = [sim?.delayMs, sim?.failCode, sim?.empty, sim?.rateAfter, sim?.flaky, sim?.timeout, sim?.offline];
+
+  const [bloodType, setBloodType] = useState<BloodType | ''>('');
+  const [status, setStatus] = useState<Status>('available');
+  const [fridge, setFridge] = useState<string>('');
+
+  const unitsQS = (() => {
+    const p = new URLSearchParams();
+    if (status) p.set('status', status);
+    if (bloodType) p.set('blood_type', bloodType);
+    const s = p.toString();
+    return s ? `?${s}` : '';
+  })();
+
+  const {
+    items: blood,
+    loading: buLoading,
+    error: buError,
+    reload: reloadUnits,
+  } = (useApiList(`/blood-units${unitsQS}`, [status, bloodType, ...simDeps], { sim }) as any) as {
+    items: BloodUnit[];
+    loading: boolean;
+    error: any;
+    reload: () => void;
+  };
+
+  const {
+    items: fridges,
+    loading: fLoading,
+    error: fError,
+    reload: reloadFridges,
+  } = (useApiList('/fridges', simDeps, { sim }) as any) as {
+    items: FridgeRef[];
+    loading: boolean;
+    error: any;
+    reload: () => void;
+  };
+
+  const loading = buLoading || fLoading;
+  const error = buError || fError;
+
+  const reloadAll = () => {
+    reloadUnits();
+    reloadFridges();
+  };
+
+  const fridgeMap = useMemo(() => {
+    const m: Record<string, string> = {};
+    for (const f of fridges || []) m[f.id] = f.name || f.id;
+    return m;
+  }, [fridges]);
+
+  const filtered = useMemo(() => (blood || []).filter((u) => !fridge || u.fridge_id === fridge), [blood, fridge]);
+
+  const byType = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const u of filtered) {
+      map[u.blood_type] = (map[u.blood_type] || 0) + 1;
+    }
+    return map;
+  }, [filtered]);
+
+  type OrderKey = 'id' | 'blood_type' | 'collected_at' | 'expires_at' | 'status' | 'fridge' | 'expiry' | 'go';
+  const [orderBy, setOrderBy] = useState<OrderKey>('expires_at');
+  const [order, setOrder] = useState<'asc' | 'desc'>('asc');
+  const handleSort = (key: OrderKey) => {
+    if (orderBy === key) setOrder(order === 'asc' ? 'desc' : 'asc');
+    else {
+      setOrderBy(key);
+      setOrder('asc');
+    }
+  };
+
+  const getVal = (u: BloodUnit, key: OrderKey) => {
+    switch (key) {
+      case 'id':
+        return u?.id || '';
+      case 'blood_type':
+        return u?.blood_type || '';
+      case 'collected_at':
+        return u?.collected_at ? new Date(u.collected_at).getTime() : 0;
+      case 'expires_at':
+        return u?.expires_at ? new Date(u.expires_at).getTime() : 0;
+      case 'status':
+        return (u?.status || '').toLowerCase();
+      case 'fridge':
+        return fridgeMap[u?.fridge_id || ''] || u?.fridge_id || '';
+      default:
+        return '';
+    }
+  };
+
+  const sorted = useMemo(() => {
+    const rows = Array.isArray(filtered) ? [...filtered] : [];
+    rows.sort((a, b) => {
+      const av = getVal(a, orderBy) as any;
+      const bv = getVal(b, orderBy) as any;
+      if (av < bv) return order === 'asc' ? -1 : 1;
+      if (av > bv) return order === 'asc' ? 1 : -1;
+      return 0;
+    });
+    return rows;
+  }, [filtered, orderBy, order, fridgeMap]);
+
+  const onBTChange = (e: SelectChangeEvent<string>) => setBloodType(e.target.value as BloodType | '');
+  const onStatusChange = (e: SelectChangeEvent<string>) => setStatus(e.target.value as Status);
+  const onFridgeChange = (e: SelectChangeEvent<string>) => setFridge(e.target.value);
+
+  return (
+    <Stack gap={2}>
+      <Typography variant="h6">Inventory — Blood</Typography>
+
+      {loading && <LinearProgress sx={{ height: 3, borderRadius: 1 }} />}
+
+      {(isOffline || sim?.offline) && (
+        <Alert severity="warning">You’re offline{sim?.offline ? ' (simulated)' : ''}. Showing cached data if available.</Alert>
+      )}
+
+      {error && (
+        <Alert severity="error" action={<Button color="inherit" size="small" onClick={reloadAll}>Retry</Button>}>
+          {error.message || 'Failed to load inventory data.'}
+        </Alert>
+      )}
+
+      <Paper sx={{ p: 2 }}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} gap={2}>
+          <FormControl size="small" sx={{ minWidth: 160 }}>
+            <InputLabel>Blood Type</InputLabel>
+            <Select value={bloodType} label="Blood Type" onChange={onBTChange}>
+              <MenuItem value="">All</MenuItem>
+              {BLOOD_TYPES.map((t) => (
+                <MenuItem key={t} value={t}>
+                  {t}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+
+          <FormControl size="small" sx={{ minWidth: 160 }}>
+            <InputLabel>Status</InputLabel>
+            <Select value={status} label="Status" onChange={onStatusChange}>
+              <MenuItem value="">All</MenuItem>
+              {STATUSES.map((s) => (
+                <MenuItem key={s} value={s}>
+                  {s}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+
+          <FormControl size="small" sx={{ minWidth: 180 }}>
+            <InputLabel>Fridge</InputLabel>
+            <Select value={fridge} label="Fridge" onChange={onFridgeChange}>
+              <MenuItem value="">All</MenuItem>
+              {(fridges || []).map((f) => (
+                <MenuItem key={f.id} value={f.id}>
+                  {f.name || f.id}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+
+          <Box sx={{ flex: 1 }} />
+          <Button
+            variant="outlined"
+            onClick={() => {
+              setBloodType('');
+              setStatus('available');
+              setFridge('');
+            }}
+          >
+            Reset
+          </Button>
+        </Stack>
+      </Paper>
+
+      <Paper sx={{ p: 2 }}>
+        <Typography variant="subtitle1" sx={{ mb: 1 }}>
+          Summary by Blood Type
+        </Typography>
+        {loading ? (
+          <TableSkeleton rows={BLOOD_TYPES.length} cols={3} />
+        ) : (
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell>Blood Type</TableCell>
+                <TableCell align="right">Count</TableCell>
+                <TableCell>Status</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {BLOOD_TYPES.map((type) => {
+                const count = byType[type] || 0;
+                const low = count < (THRESHOLD[type] || 0);
+                return (
+                  <TableRow key={type}>
+                    <TableCell>{type}</TableCell>
+                    <TableCell align="right">{count}</TableCell>
+                    <TableCell>
+                      {low ? <Chip label="Low" color="warning" size="small" /> : <Chip label="OK" size="small" />}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+      </Paper>
+
+      <Paper sx={{ p: 2 }}>
+        <Typography variant="subtitle1" sx={{ mb: 1 }}>
+          All Units ({sorted.length})
+        </Typography>
+
+        {loading && <TableSkeleton rows={8} cols={8} />}
+
+        {!loading && !error && sorted.length === 0 && (
+          <EmptyState title="No units match your filters" subtitle="Try clearing filters or changing status." actionLabel="Clear filters" onAction={() => { setBloodType(''); setStatus(''); setFridge(''); }} />
+        )}
+
+        {!loading && !error && sorted.length > 0 && (
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                {([
+                  ['id', 'ID'],
+                  ['blood_type', 'Type'],
+                  ['collected_at', 'Collected'],
+                  ['expires_at', 'Expires'],
+                  ['expiry', 'Expiry Status'],
+                  ['status', 'Status'],
+                  ['fridge', 'Fridge'],
+                  ['go', 'Go'],
+                ] as [OrderKey, string][]).map(([key, label]) => (
+                  <TableCell key={key} sortDirection={['expiry', 'go'].includes(key) ? false : orderBy === key ? order : false}>
+                    {['expiry', 'go'].includes(key) ? (
+                      label
+                    ) : (
+                      <TableSortLabel active={orderBy === key} direction={orderBy === key ? order : 'asc'} onClick={() => handleSort(key)}>
+                        {label}
+                      </TableSortLabel>
+                    )}
+                  </TableCell>
+                ))}
+              </TableRow>
+            </TableHead>
+
+            <TableBody>
+              {sorted.map((u) => {
+                const dleft = daysLeft(u.expires_at);
+                const expiryChip = dleft < 0 ? <Chip label="Expired" color="error" size="small" /> : dleft <= 7 ? <Chip label={`${dleft}d left`} color="warning" size="small" /> : <Chip label={`${dleft}d left`} size="small" />;
+                return (
+                  <TableRow key={u.id}>
+                    <TableCell>{u.id.slice(-6)}</TableCell>
+                    <TableCell>{u.blood_type}</TableCell>
+                    <TableCell>{new Date(u.collected_at).toLocaleDateString()}</TableCell>
+                    <TableCell>{new Date(u.expires_at).toLocaleDateString()}</TableCell>
+                    <TableCell>{expiryChip}</TableCell>
+                    <TableCell>{statusChip(u.status)}</TableCell>
+                    <TableCell>
+                      <Chip label={fridgeMap[u.fridge_id || ''] || u.fridge_id || 'N/A'} size="small" />
+                    </TableCell>
+                    <TableCell>
+                      <Button size="small" onClick={() => navigate('/fridges')}>
+                        Fridges
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+      </Paper>
+    </Stack>
+  );
+}
+
+// File: src/pages/Fridges.tsx
+import { useEffect } from 'react';
+import { Paper, Table, TableBody, TableCell, TableHead, TableRow, LinearProgress, Chip, Stack, Typography } from '@mui/material';
+import { Link as RouterLink } from 'react-router-dom';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { fetchFridges } from '@/features/fridges/fridgesSlice';
+
+interface Fridge {
+  id: string;
+  name: string;
+  capacity_units?: number;
+  used?: number;
+  utilization?: number; // 0..1
+  temperature_c?: number;
+  temp_ok?: boolean;
+  daily_cost?: number;
+  monthly_cost?: number;
+}
+
+interface FridgesState { items: Fridge[]; loading?: boolean }
+
+export default function Fridges() {
+  const dispatch = useAppDispatch();
+  const { items } = (useAppSelector((s) => (s as any).fridges) as FridgesState) || { items: [] };
+
+  useEffect(() => {
+    dispatch(fetchFridges() as any);
+  }, [dispatch]);
+
+  return (
+    <Stack gap={2}>
+      <Typography variant="h6">Cold Storage — Fridges</Typography>
+      <Paper sx={{ p: 2 }}>
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell>Name</TableCell>
+              <TableCell align="right">Capacity</TableCell>
+              <TableCell align="right">Used</TableCell>
+              <TableCell>Utilization</TableCell>
+              <TableCell align="right">Temp (°C)</TableCell>
+              <TableCell align="right">Daily Cost</TableCell>
+              <TableCell align="right">Monthly Cost</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {items.map((f) => (
+              <TableRow key={f.id}>
+                <TableCell>
+                  <RouterLink to={`/fridges/${f.id}`}>{f.name}</RouterLink>
+                </TableCell>
+                <TableCell align="right">{f.capacity_units}</TableCell>
+                <TableCell align="right">{f.used}</TableCell>
+                <TableCell style={{ minWidth: 180 }}>
+                  <LinearProgress variant="determinate" value={Math.round(((f.utilization || 0) * 100) as number)} />
+                </TableCell>
+                <TableCell align="right">
+                  {f.temperature_c?.toFixed?.(1)}{' '}
+                  {f.temp_ok ? <Chip label="OK" size="small" /> : <Chip label="Out of range" color="warning" size="small" />}
+                </TableCell>
+                <TableCell align="right">{f.daily_cost?.toFixed?.(2)}</TableCell>
+                <TableCell align="right">{f.monthly_cost?.toFixed?.(2)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </Paper>
+    </Stack>
+  );
+}
+
+// File: src/pages/FridgeDetails.tsx
+import { useEffect, useMemo, useState } from 'react';
+import { useParams, Link as RouterLink } from 'react-router-dom';
+import { Alert, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Grid, Paper, Skeleton, Stack, TextField, Typography } from '@mui/material';
+import { LoadingButton } from '@mui/lab';
+import { FridgeAPI } from '@/api';
+import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, AreaChart, Area } from 'recharts';
+
+interface Reading { ts: string; energy_kwh?: number; temperature_c?: number; door_open?: boolean }
+interface EnergyMonth { energy_kwh: number }
+interface FridgeStatus { temperature_c?: number; temp_ok?: boolean }
+
+export default function FridgeDetails() {
+  const { id } = useParams<{ id: string }>();
+  const fridgeId = id as string;
+  const [readings, setReadings] = useState<Reading[]>([]);
+  const [energyMonth, setEnergyMonth] = useState<EnergyMonth | null>(null);
+  const [fridgeStatus, setFridgeStatus] = useState<FridgeStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState<string | null>(null);
+
+  const [open, setOpen] = useState(false);
+  const [temp, setTemp] = useState('');
+  const [kwh, setKwh] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const load = async () => {
+    try {
+      setLoading(true);
+      setErr(null);
+      const now = new Date();
+      const [r1, r2, r3] = await Promise.all([
+        FridgeAPI.readings(fridgeId),
+        FridgeAPI.energy(fridgeId, now.getUTCFullYear(), now.getUTCMonth() + 1),
+        FridgeAPI.status(fridgeId),
+      ]);
+      setReadings(r1.data || []);
+      setEnergyMonth(r2.data || null);
+      setFridgeStatus(r3.data || null);
+    } catch (e: any) {
+      setErr(e?.response?.data?.error || e.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (fridgeId) void load();
+  }, [fridgeId]);
+
+  const energyByDay = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const r of readings) {
+      const day = new Date(r.ts).toISOString().slice(0, 10);
+      m[day] = (m[day] || 0) + (r.energy_kwh || 0);
+    }
+    const all = Object.entries(m).map(([date, kwh]) => ({ date, kwh }));
+    all.sort((a, b) => a.date.localeCompare(b.date));
+    return all.slice(-10);
+  }, [readings]);
+
+  const tempSeries = useMemo(() => {
+    return readings
+      .map((r) => ({ ts: new Date(r.ts).toLocaleString(), t: r.temperature_c }))
+      .sort((a, b) => new Date(a.ts).getTime() - new Date(b.ts).getTime())
+      .slice(-30);
+  }, [readings]);
+
+  const doorOpenRatio = useMemo(() => {
+    if (!readings.length) return 0;
+    const opens = readings.filter((r) => r.door_open).length;
+    return +(opens / readings.length).toFixed(2);
+  }, [readings]);
+
+  const lastMaint = useMemo(() => {
+    const last = readings.at(-1);
+    return last ? new Date(last.ts).toLocaleString() : '—';
+  }, [readings]);
+
+  const onAddReading = async () => {
+    setSubmitting(true);
+    try {
+      await FridgeAPI.addReading(fridgeId, {
+        ts: new Date().toISOString(),
+        temperature_c: Number(temp),
+        door_open: false,
+        energy_kwh: Number(kwh),
+      });
+      setOpen(false);
+      setTemp('');
+      setKwh('');
+      await load();
+    } catch (e: any) {
+      alert(e?.response?.data?.error || e.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Stack gap={2}>
+      <Stack direction="row" justifyContent="space-between" alignItems="center">
+        <Typography variant="h6">Fridge {fridgeId}</Typography>
+        <Stack direction="row" gap={1}>
+          <Button variant="outlined" component={RouterLink} to="/fridges">
+            Back
+          </Button>
+          <Button variant="contained" onClick={() => setOpen(true)}>
+            Add Reading
+          </Button>
+        </Stack>
+      </Stack>
+
+      {err && <Alert severity="error">{err}</Alert>}
+
+      <Grid container spacing={2}>
+        <Grid item xs={12} md={4}>
+          <Paper>
+            <Typography variant="subtitle1" gutterBottom>
+              Status
+            </Typography>
+            {loading ? (
+              <Skeleton variant="rectangular" height={120} />
+            ) : (
+              <Stack gap={1}>
+                <Stack direction="row" gap={1} alignItems="center">
+                  <Typography>Temperature:</Typography>
+                  <Chip
+                    label={
+                      fridgeStatus?.temperature_c !== undefined
+                        ? `${fridgeStatus.temperature_c.toFixed(1)} °C`
+                        : '—'
+                    }
+                    color={fridgeStatus?.temperature_c && fridgeStatus.temperature_c >= 2 && fridgeStatus.temperature_c <= 6 ? 'success' : 'warning'}
+                    size="small"
+                  />
+                </Stack>
+                <Stack direction="row" gap={1} alignItems="center">
+                  <Typography>Door open ratio:</Typography>
+                  <Chip label={`${(doorOpenRatio * 100).toFixed(0)}%`} size="small" />
+                </Stack>
+                <Stack direction="row" gap={1} alignItems="center">
+                  <Typography>Last activity:</Typography>
+                  <Chip label={lastMaint} size="small" />
+                </Stack>
+                {energyMonth && (
+                  <Stack direction="row" gap={1} alignItems="center">
+                    <Typography>This month energy:</Typography>
+                    <Chip label={`${energyMonth.energy_kwh.toFixed(2)} kWh`} size="small" />
+                  </Stack>
+                )}
+              </Stack>
+            )}
+          </Paper>
+        </Grid>
+
+        <Grid item xs={12} md={8}>
+          <Paper sx={{ height: 320 }}>
+            <Typography variant="subtitle1" gutterBottom>
+              Energy (kWh) — last 10 days
+            </Typography>
+            {loading ? (
+              <Skeleton variant="rectangular" height={260} />
+            ) : (
+              <ResponsiveContainer width="100%" height="85%">
+                <LineChart data={energyByDay}>
+                  <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                  <XAxis dataKey="date" />
+                  <YAxis />
+                  <Tooltip />
+                  <Line type="monotone" dataKey="kwh" dot={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            )}
+          </Paper>
+        </Grid>
+
+        <Grid item xs={12}>
+          <Paper sx={{ height: 220 }}>
+            <Typography variant="subtitle1" gutterBottom>
+              Temperature Sparkline (recent)
+            </Typography>
+            {loading ? (
+              <Skeleton variant="rectangular" height={160} />
+            ) : (
+              <ResponsiveContainer width="100%" height="75%">
+                <AreaChart data={tempSeries}>
+                  <XAxis dataKey="ts" hide />
+                  <YAxis domain={[('dataMin - 1' as unknown) as number, ('dataMax + 1' as unknown) as number]} />
+                  <Tooltip />
+                  <Area type="monotone" dataKey="t" />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
+          </Paper>
+        </Grid>
+      </Grid>
+
+      <Dialog open={open} onClose={() => !submitting && setOpen(false)}>
+        <DialogTitle>Add Reading</DialogTitle>
+        <DialogContent sx={{ pt: 1 }}>
+          <Stack gap={2} sx={{ mt: 1 }}>
+            <TextField label="Temperature (°C)" type="number" value={temp} onChange={(e) => setTemp(e.target.value)} inputProps={{ step: '0.1' }} required />
+            <TextField label="Energy (kWh)" type="number" value={kwh} onChange={(e) => setKwh(e.target.value)} inputProps={{ step: '0.01' }} required />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button disabled={submitting} onClick={() => setOpen(false)}>
+            Cancel
+          </Button>
+          <LoadingButton loading={submitting} variant="contained" onClick={onAddReading}>
+            Save
+          </LoadingButton>
+        </DialogActions>
+      </Dialog>
+    </Stack>
+  );
+}
+
+// File: src/pages/Donors.tsx
+import { useMemo, useState } from 'react';
+import { Alert, LinearProgress, Paper, Stack, Table, TableBody, TableCell, TableHead, TableRow, TableSortLabel, Typography } from '@mui/material';
+import { useAppSelector } from '@/store/hooks';
+import { selectSim } from '@/store/simSlice';
+import useApiList from '@/hooks/useApiList';
+import useOnlineStatus from '@/hooks/useOnlineStatus';
+import TableSkeleton from '@/components/state/TableSkeleton';
+import EmptyState from '@/components/state/EmptyState';
+import ErrorState from '@/components/state/ErrorState';
+
+interface Donor { id: string; name?: string; blood_type?: string; location?: { city?: string } }
+\export default function Donors() {
+  const sim = useAppSelector(selectSim);
+  const isOffline = useOnlineStatus();
+
+  const simDeps = [sim?.delayMs, sim?.failCode, sim?.empty, sim?.rateAfter, sim?.flaky, sim?.timeout, sim?.offline];
+
+  const { items, loading, error, reload } = (useApiList('/donors', simDeps, { sim }) as any) as {
+    items: Donor[];
+    loading: boolean;
+    error: any;
+    reload: () => void;
+  };
+
+  type Key = 'name' | 'blood_type' | 'city';
+  const [orderBy, setOrderBy] = useState<Key>('name');
+  const [order, setOrder] = useState<'asc' | 'desc'>('asc');
+
+  const handleSort = (key: Key) => {
+    if (orderBy === key) setOrder(order === 'asc' ? 'desc' : 'asc');
+    else {
+      setOrderBy(key);
+      setOrder('asc');
+    }
+  };
+
+  const getVal = (d: Donor, key: Key) => {
+    switch (key) {
+      case 'name':
+        return (d?.name || '').toLowerCase();
+      case 'blood_type':
+        return d?.blood_type || '';
+      case 'city':
+        return (d?.location?.city || '').toLowerCase();
+      default:
+        return '';
+    }
+  };
+
+  const sorted = useMemo(() => {
+    const rows = Array.isArray(items) ? [...items] : [];
+    rows.sort((a, b) => {
+      const av = getVal(a, orderBy) as any;
+      const bv = getVal(b, orderBy) as any;
+      if (av < bv) return order === 'asc' ? -1 : 1;
+      if (av > bv) return order === 'asc' ? 1 : -1;
+      return 0;
+    });
+    return rows;
+  }, [items, orderBy, order]);
+
+  return (
+    <Stack gap={2}>
+      <Typography variant="h6">Donors</Typography>
+
+      {loading && <LinearProgress sx={{ height: 3, borderRadius: 1 }} />}
+
+      {(isOffline || sim?.offline) && (
+        <Alert severity="warning">You’re offline{sim?.offline ? ' (simulated)' : ''}. Showing cached data if available.</Alert>
+      )}
+
+      <Paper sx={{ p: 2 }}>
+        {loading && <TableSkeleton rows={6} cols={3} />}
+
+        {!loading && error && <ErrorState message={error.message || 'Failed to load donors.'} onRetry={reload} />}
+
+        {!loading && !error && (!items || items.length === 0) && (
+          <EmptyState
+            title="No donors found"
+            subtitle="Try refreshing. If you’re simulating empty data, disable it in the sim panel."
+            actionLabel="Refresh"
+            onAction={reload}
+          />
+        )}
+
+        {!loading && !error && items && items.length > 0 && (
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell sortDirection={orderBy === 'name' ? order : false}>
+                  <TableSortLabel active={orderBy === 'name'} direction={orderBy === 'name' ? order : 'asc'} onClick={() => handleSort('name')}>
+                    Name
+                  </TableSortLabel>
+                </TableCell>
+
+                <TableCell sortDirection={orderBy === 'blood_type' ? order : false}>
+                  <TableSortLabel active={orderBy === 'blood_type'} direction={orderBy === 'blood_type' ? order : 'asc'} onClick={() => handleSort('blood_type')}>
+                    Blood Type
+                  </TableSortLabel>
+                </TableCell>
+
+                <TableCell sortDirection={orderBy === 'city' ? order : false}>
+                  <TableSortLabel active={orderBy === 'city'} direction={orderBy === 'city' ? order : 'asc'} onClick={() => handleSort('city')}>
+                    City
+                  </TableSortLabel>
+                </TableCell>
+              </TableRow>
+            </TableHead>
+
+            <TableBody>
+              {sorted.map((d) => (
+                <TableRow key={d.id}>
+                  <TableCell>{d.name || '—'}</TableCell>
+                  <TableCell>{d.blood_type || '—'}</TableCell>
+                  <TableCell>{d.location?.city || '—'}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </Paper>
+    </Stack>
+  );
+}
+
+// File: src/pages/Dashboard.tsx
+import { useMemo } from 'react';
+import { Alert, Button, Card, CardContent, Grid, LinearProgress, Paper, Skeleton, Stack, Typography } from '@mui/material';
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
+import { useAppSelector } from '@/store/hooks';
+import { selectSim } from '@/store/simSlice';
+import useApiList from '@/hooks/useApiList';
+import useOnlineStatus from '@/hooks/useOnlineStatus';
+
+function StatCard({ label, value, loading }: { label: string; value: number; loading: boolean }) {
+  return (
+    <Card elevation={1}>
+      <CardContent>
+        <Typography variant="subtitle2" gutterBottom>
+          {label}
+        </Typography>
+        {loading ? <Skeleton variant="text" height={40} /> : <Typography variant="h4">{value}</Typography>}
+      </CardContent>
+    </Card>
+  );
+}
+
+interface Donor { id: string }
+interface BloodUnit { id: string; status: string; blood_type: string; expires_at: string }
+interface RequestItem { id: string }
+interface Fridge { id: string; temp_ok?: boolean }
+
+export default function Dashboard() {
+  const sim = useAppSelector(selectSim);
+  const isOffline = useOnlineStatus();
+
+  const simDeps = [sim?.delayMs, sim?.failCode, sim?.empty, sim?.rateAfter, sim?.flaky, sim?.timeout, sim?.offline];
+
+  const { items: donors, loading: dLoading, error: dError, reload: reloadDonors } = (useApiList('/donors', simDeps, { sim }) as any) as {
+    items: Donor[];
+    loading: boolean;
+    error: any;
+    reload: () => void;
+  };
+
+  const { items: bloodUnits, loading: buLoading, error: buError, reload: reloadUnits } = (useApiList('/blood-units', simDeps, { sim }) as any) as {
+    items: BloodUnit[];
+    loading: boolean;
+    error: any;
+    reload: () => void;
+  };
+
+  const { items: requests, loading: rLoading, error: rError, reload: reloadRequests } = (useApiList('/requests', simDeps, { sim }) as any) as {
+    items: RequestItem[];
+    loading: boolean;
+    error: any;
+    reload: () => void;
+  };
+
+  const { items: fridges, loading: fLoading, error: fError, reload: reloadFridges } = (useApiList('/fridges', simDeps, { sim }) as any) as {
+    items: Fridge[];
+    loading: boolean;
+    error: any;
+    reload: () => void;
+  };
+
+  const loading = dLoading || buLoading || rLoading || fLoading;
+  const error = dError || buError || rError || fError;
+
+  const reloadAll = () => {
+    reloadDonors();
+    reloadUnits();
+    reload

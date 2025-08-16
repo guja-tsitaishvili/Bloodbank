@@ -1,24 +1,24 @@
-// dataGen.js
 import { repo } from './repo.js';
 import { nanoid } from 'nanoid';
-import seedrandom from 'seedrandom';         // npm i seedrandom
+import seedrandom from 'seedrandom';
+import type { Donor, Fridge } from './types.js';
 
 const now = () => new Date();
-const addDays  = (d, n) => new Date(d.getTime() + n*24*60*60*1000);
-const addHours = (d, n) => new Date(d.getTime() + n*60*60*1000);
+const addDays  = (d: Date, n: number) => new Date(d.getTime() + n * 24 * 60 * 60 * 1000);
+const addHours = (d: Date, n: number) => new Date(d.getTime() + n * 60 * 60 * 1000);
 
 const TBILISI = { city: 'Tbilisi', lat: 41.7151, lng: 44.8271 };
 const KUTAISI = { city: 'Kutaisi',  lat: 42.2679, lng: 42.6946 };
 const BATUMI  = { city: 'Batumi',   lat: 41.6168, lng: 41.6367 };
-const CITIES = [TBILISI, KUTAISI, BATUMI];
+const CITIES = [TBILISI, KUTAISI, BATUMI] as const;
 
-export function generate({ seed = 'demo-1', counts = { fridges: 3, donors: 8 } } = {}) {
-  // seedable RNG
+export function generate(opts: { seed?: string; counts?: { fridges: number; donors: number } } = {}): void {
+  const { seed = 'demo-1', counts = { fridges: 3, donors: 8 } } = opts;
   const rng = seedrandom(seed);
-  const R = (min=0, max=1) => min + (max-min) * rng();
-  const Ri = (min, max) => Math.floor(R(min, max+1));
-  const Rp = (p) => R() < p;
-  const pick = (arr) => arr[Ri(0, arr.length-1)];
+  const R = (min = 0, max = 1) => min + (max - min) * rng();
+  const Ri = (min: number, max: number) => Math.floor(R(min, max + 1));
+  const Rp = (p: number) => R() < p;
+  const pick = <T,>(arr: readonly T[]) => arr[Ri(0, arr.length - 1)];
 
   // reset
   repo.donors = [];
@@ -30,18 +30,19 @@ export function generate({ seed = 'demo-1', counts = { fridges: 3, donors: 8 } }
   repo.users = [];
 
   // ---------- FRIDGES ----------
-  for (let i=1;i<=counts.fridges;i++){
-    repo.fridges.push({
+  for (let i = 1; i <= counts.fridges; i++) {
+    const f: Fridge = {
       id: `F-${i}`,
       name: `Fridge-${i}`,
-      capacity_units: [10,15,20][Ri(0,2)],
-      energy_kwh_per_day: +(1.8 + R(0,1.2)).toFixed(2),
+      capacity_units: [10, 15, 20][Ri(0, 2)],
+      energy_kwh_per_day: +(1.8 + R(0, 1.2)).toFixed(2),
       electricity_price_per_kwh: 0.12,
-      temperature_c: +(3 + R(0,3)).toFixed(1),
+      temperature_c: +(3 + R(0, 3)).toFixed(1),
       temp_min_c: 2.0,
       temp_max_c: 6.0,
       last_maintained_at: addDays(now(), -Ri(0, 30)).toISOString()
-    });
+    };
+    repo.fridges.push(f);
   }
 
   // Last 10 days of readings
@@ -54,18 +55,18 @@ export function generate({ seed = 'demo-1', counts = { fridges: 3, donors: 8 } }
         ts: ts.toISOString(),
         temperature_c: f.temperature_c + (R(-0.3, 0.3)),
         door_open: Rp(0.2),
-        energy_kwh: +(f.energy_kwh_per_day * (0.9 + R(0,0.2))).toFixed(2)
+        energy_kwh: +(f.energy_kwh_per_day! * (0.9 + R(0, 0.2))).toFixed(2)
       });
     }
   }
 
   // ---------- DONORS ----------
-  const NAMES = ['Ana','Gio','Beka','Lika','Nino','Davit','Saba','Mariam','Levan','Tako'];
-  const BT_POS = ['A+','B+','O+','AB+'];       // keep your “AB- has no matches” scenario
-  for (let i=0;i<counts.donors;i++){
+  const NAMES = ['Ana','Gio','Beka','Lika','Nino','Davit','Saba','Mariam','Levan','Tako'] as const;
+  const BT_POS: Donor['blood_type'][] = ['A+','B+','O+','AB+'];
+  for (let i = 0; i < counts.donors; i++) {
     repo.donors.push({
       id: nanoid(),
-      name: `${pick(NAMES)} ${String.fromCharCode(65 + Ri(0,25))}`,
+      name: `${pick(NAMES)} ${String.fromCharCode(65 + Ri(0, 25))}`,
       blood_type: pick(BT_POS),
       location: Rp(0.85) ? pick(CITIES) : null
     });
@@ -73,21 +74,21 @@ export function generate({ seed = 'demo-1', counts = { fridges: 3, donors: 8 } }
 
   // ---------- REQUESTS ----------
   repo.requests = [
-    { id: nanoid(), kind: 'blood', blood_type: 'A+', urgency: Ri(1,3) },
-    { id: nanoid(), kind: 'blood', blood_type: 'AB-', urgency: Ri(1,3) }, // no matches by design
-    { id: nanoid(), kind: 'organ', organ_type: 'kidney', recipient_blood_type: 'A+', urgency: Ri(1,3) },
-    { id: nanoid(), kind: 'organ', organ_type: 'heart', recipient_blood_type: 'AB-', urgency: 3 },
-    { id: nanoid(), kind: 'organ', organ_type: 'pancreas', recipient_blood_type: 'O+', urgency: 1 }
+    { id: nanoid(), kind: 'blood', blood_type: 'A+', urgency: Ri(1, 3) },
+    { id: nanoid(), kind: 'blood', blood_type: 'AB-', urgency: Ri(1, 3) },
+    { id: nanoid(), kind: 'organ', organ_type: 'kidney',   recipient_blood_type: 'A+',  urgency: Ri(1, 3) },
+    { id: nanoid(), kind: 'organ', organ_type: 'heart',    recipient_blood_type: 'AB-', urgency: 3 },
+    { id: nanoid(), kind: 'organ', organ_type: 'pancreas', recipient_blood_type: 'O+',  urgency: 1 }
   ];
 
   // ---------- BLOOD UNITS ----------
-  const targetCounts = { 'O-':0, 'O+':Ri(8,15), 'A-':0, 'A+':Ri(6,10), 'B-':1, 'B+':4, 'AB-':0, 'AB+':3 };
+  const targetCounts: Record<Donor['blood_type'], number> = { 'O-':0, 'O+':Ri(8,15), 'A-':0, 'A+':Ri(6,10), 'B-':1, 'B+':4, 'AB-':0, 'AB+':3 };
   let idx = 0;
-  for (const t of Object.keys(targetCounts)) {
-    for (let k=0; k<targetCounts[t]; k++){
-      const collected = addDays(now(), -Ri(0,4));
+  for (const t of Object.keys(targetCounts) as (keyof typeof targetCounts)[]) {
+    for (let k = 0; k < targetCounts[t]; k++) {
+      const collected = addDays(now(), -Ri(0, 4));
       const expiresSoon = Rp(0.3);
-      const expiresAt = expiresSoon ? addHours(now(), 12 + Ri(0,36)) : addDays(collected, 35);
+      const expiresAt = expiresSoon ? addHours(now(), 12 + Ri(0, 36)) : addDays(collected, 35);
       const fridge = repo.fridges[idx % repo.fridges.length];
       repo.bloodUnits.push({
         id: nanoid(),
@@ -119,18 +120,23 @@ export function generate({ seed = 'demo-1', counts = { fridges: 3, donors: 8 } }
       viable_until: addHours(now(), 20).toISOString(), status:'unavailable' },
     { id: nanoid(), type:'lung', donor_id:d0.id, donor_blood_type:'A+',
       location: null, retrieved_at: addHours(now(), -5).toISOString(),
-      viable_until: addHours(now(), 10).toISOString(), status:'available' },
+      viable_until: addHours(now(), 10).toISOString(), status:'available' }
   ];
 
   // ---------- USERS ----------
   repo.users = [
-    { id:'U-1', name:'Admin A', role:'admin' },
-    { id:'U-2', name:'Nurse N', role:'nurse' },
-    { id:'U-3', name:'Doctor D', role:'doctor' },
+    { id:'U-1', name:'Admin A',        role:'admin' },
+    { id:'U-2', name:'Nurse N',        role:'nurse' },
+    { id:'U-3', name:'Doctor D',       role:'doctor' },
     { id:'U-4', name:'Receptionist R', role:'receptionist' },
-    { id:'U-5', name:'Patient P', role:'patient' }
+    { id:'U-5', name:'Patient P',      role:'patient' }
   ];
 
-  console.log('[gen]', 'donors:', repo.donors.length, 'requests:', repo.requests.length,
-              'bloodUnits:', repo.bloodUnits.length, 'organs:', repo.organs.length, 'fridges:', repo.fridges.length);
+  console.log('[gen]',
+    'donors:', repo.donors.length,
+    'requests:', repo.requests.length,
+    'bloodUnits:', repo.bloodUnits.length,
+    'organs:', repo.organs.length,
+    'fridges:', repo.fridges.length
+  );
 }

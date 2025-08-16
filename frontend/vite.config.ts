@@ -6,8 +6,8 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, 'src')
-    }
+      '@': path.resolve(__dirname, 'src'), // ← point to src
+    },
   },
-  server: { port: 5173 }
+  server: { port: 5173 },
 });

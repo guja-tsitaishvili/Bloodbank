@@ -1,16 +1,17 @@
 import { repo } from '../repo.js';
+import type { Fridge } from '../types.js';
 
-export function fridgeLoadMap(){
-  const loads = Object.fromEntries(repo.fridges.map(f => [f.id, 0]));
-  for (const u of repo.bloodUnits){
-    if (u.status === 'available' && u.fridge_id && loads[u.fridge_id] !== undefined){
+export function fridgeLoadMap(): Record<string, number> {
+  const loads: Record<string, number> = Object.fromEntries(repo.fridges.map(f => [f.id, 0]));
+  for (const u of repo.bloodUnits) {
+    if (u.status === 'available' && u.fridge_id && loads[u.fridge_id] !== undefined) {
       loads[u.fridge_id] += 1;
     }
   }
   return loads;
 }
 
-export function fridgeUtilization(){
+export function fridgeUtilization() {
   const loads = fridgeLoadMap();
   return repo.fridges.map(f => {
     const used = loads[f.id] || 0;
@@ -23,9 +24,8 @@ export function fridgeUtilization(){
   });
 }
 
-export function fridgeMonthlyEnergy(fridgeId, year, month) {
-  // month: 1-12
-  const start = new Date(Date.UTC(year, month-1, 1));
+export function fridgeMonthlyEnergy(fridgeId: string, year: number, month: number) {
+  const start = new Date(Date.UTC(year, month - 1, 1));
   const end = new Date(Date.UTC(year, month, 1));
   let total = 0;
   for (const r of repo.fridge_readings) {
@@ -36,9 +36,9 @@ export function fridgeMonthlyEnergy(fridgeId, year, month) {
   return total;
 }
 
-export function fridgeLatestStatus(fridgeId) {
+export function fridgeLatestStatus(fridgeId: string) {
   const rows = repo.fridge_readings
     .filter(r => r.fridge_id === fridgeId)
-    .sort((a,b)=> new Date(b.ts)-new Date(a.ts));
+    .sort((a, b) => new Date(b.ts).getTime() - new Date(a.ts).getTime());
   return rows[0] || null;
 }

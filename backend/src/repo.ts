@@ -9,5 +9,6 @@ export const repo: RepoStore = {
   fridges: [],
   fridge_readings: [],
   fridge_maintenance: [],
-  users: []
+  users: [],
+  verification_tokens: [],
 };

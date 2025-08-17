@@ -16,3 +16,12 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+/// <reference types="vite/client" />
+
+interface ImportMetaEnv {
+  readonly VITE_API_URL?: string; // add this
+  // ...other keys
+}
+interface ImportMeta {
+  readonly env: ImportMetaEnv;
+}

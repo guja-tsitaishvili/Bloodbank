@@ -4,10 +4,11 @@ const api: AxiosInstance = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://localhost:3001/api',
 });
 
-// Interceptor to include auth on every request
+// Attach auth headers from localStorage on every request
 api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   try {
-    const auth = JSON.parse(localStorage.getItem('auth_state') || 'null');
+    const raw = localStorage.getItem('auth_state');
+    const auth = raw ? JSON.parse(raw) : null;
     const token: string | undefined = auth?.token ?? undefined;
     const role: string | undefined = auth?.roles?.[0] ?? undefined;
 
@@ -19,7 +20,42 @@ api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   return config;
 });
 
-// Optional typed helpers (keep if you used them)
+// --- Typed auth payloads/responses ---
+export type LoginInput = { email: string; password: string };
+export type LoginResponse = {
+  token: string;
+  user: { id: string; name: string; email?: string; role: string };
+};
+
+export type RegisterInput = {
+  name: string;
+  email: string;
+  password: string;
+  role?: string;
+};
+export type RegisterResponse = { ok: boolean; message?: string };
+
+export type ResendResponse = { ok: boolean };
+export type VerifyResponse = { ok: boolean; message?: string };
+
+// --- Auth API ---
+export const AuthAPI = {
+  register(input: RegisterInput) {
+    return api.post<RegisterResponse>('/auth/register', input);
+  },
+  login(input: LoginInput) {
+    return api.post<LoginResponse>('/auth/login', input);
+  },
+  resendVerification(email: string) {
+    return api.post<ResendResponse>('/auth/resend-verification', { email });
+  },
+  verify(token: string) {
+    // Backend exposes GET /api/auth/verify?token=...
+    return api.get<VerifyResponse>(`/auth/verify`, { params: { token } });
+  },
+};
+
+// --- Existing fridge helpers (unchanged) ---
 export const FridgeAPI = {
   list:   <T = unknown>() => api.get<T>('/fridges'),
   readings: <T = unknown>(id: string | number) => api.get<T>(`/fridges/${id}/readings`),

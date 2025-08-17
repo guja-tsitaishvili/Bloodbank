@@ -1,13 +1,17 @@
-export type EmailAddress = string;
-
 export type SendEmailInput = {
-  to: EmailAddress | EmailAddress[];
+  to: string | string[];
   subject: string;
   html: string;
   text?: string;
-  from?: EmailAddress; // optional override
+  from?: string;
 };
 
-export interface EmailProvider {
-  send(input: SendEmailInput): Promise<{ ok: true; id?: string; previewUrl?: string }>;
-}
+export type EmailSendResult = {
+  ok: true;
+  id?: string;
+  previewUrl?: string;
+};
+
+export type EmailProvider = {
+  send(input: SendEmailInput): Promise<EmailSendResult>;
+};

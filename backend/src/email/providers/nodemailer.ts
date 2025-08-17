@@ -1,5 +1,5 @@
 import nodemailer from 'nodemailer';
-import type { EmailProvider, SendEmailInput } from '../types.js';
+import type { EmailProvider, SendEmailInput, EmailSendResult } from '../types.js';
 
 function env(name: string, def?: string) {
   const v = process.env[name];
@@ -37,10 +37,10 @@ export function createNodemailerProvider(): EmailProvider {
   })();
 
   return {
-    async send(input: SendEmailInput) {
+    async send(input: SendEmailInput): Promise<EmailSendResult> {
       const transporter = await transporterPromise;
-
       const from = env('EMAIL_FROM', 'no-reply@bloodbank.local');
+
       const info = await transporter.sendMail({
         from: input.from ?? from,
         to: Array.isArray(input.to) ? input.to.join(',') : input.to,
@@ -49,7 +49,8 @@ export function createNodemailerProvider(): EmailProvider {
         text: input.text,
       });
 
-      const previewUrl = nodemailer.getTestMessageUrl(info) ?? undefined;
+      const testUrl = nodemailer.getTestMessageUrl(info);
+const previewUrl = typeof testUrl === 'string' ? testUrl : undefined;
       if (previewUrl) console.log('[email.preview]', previewUrl);
 
       return { ok: true, id: info.messageId, previewUrl };

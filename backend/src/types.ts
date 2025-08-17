@@ -73,7 +73,31 @@ export type FridgeReading = {
   energy_kwh?: number;
 };
 
-export type User = { id: ID; name: string; role: string };
+/** Roles for auth */
+export type Role = 'admin' | 'doctor' | 'nurse' | 'receptionist' | 'patient' | 'user';
+
+/** Primary auth user shape stored in repo */
+export type AuthUser = {
+  id: ID;
+  name: string;
+  email: string;
+  roles: Role[];
+  verified: boolean;
+  password_hash: string;
+  created_at: string; // ISO
+};
+
+/** What we return to clients */
+export type PublicUser = Omit<AuthUser, 'password_hash'>;
+
+/** Email verification token */
+export type VerificationToken = {
+  token: string;
+  user_id: ID;
+  sent_at: string;     // ISO
+  expires_at: string;  // ISO
+  used: boolean;
+};
 
 export type RepoStore = {
   donors: Donor[];
@@ -84,5 +108,6 @@ export type RepoStore = {
   fridges: Fridge[];
   fridge_readings: FridgeReading[];
   fridge_maintenance: any[];
-  users: User[];
+  users: AuthUser[];
+  verification_tokens: VerificationToken[];
 };

@@ -10,7 +10,9 @@ import InventoryOrgans from '@/pages/InventoryOrgans';
 import Nav from '@/components/Nav';
 import Fridges from '@/pages/Fridges';
 import FridgeDetails from '@/pages/FridgeDetails';
-
+// imports:
+import Register from './pages/Register';
+import VerifyEmail from './pages/VerifyEmail';
 import Login from '@/pages/Login';
 import Unauthorized from '@/pages/Unauthorized';
 import RequireAuth from '@/components/RequireAuth';
@@ -26,7 +28,8 @@ export default function App() {
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/login" element={<Login />} />
           <Route path="/unauthorized" element={<Unauthorized />} />
-
+<Route path="/register" element={<Register />} />
+<Route path="/verify-email" element={<VerifyEmail />} />
           <Route
             path="/dashboard"
             element={

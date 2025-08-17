@@ -124,13 +124,55 @@ export function generate(opts: { seed?: string; counts?: { fridges: number; dono
   ];
 
   // ---------- USERS ----------
-  repo.users = [
-    { id:'U-1', name:'Admin A',        role:'admin' },
-    { id:'U-2', name:'Nurse N',        role:'nurse' },
-    { id:'U-3', name:'Doctor D',       role:'doctor' },
-    { id:'U-4', name:'Receptionist R', role:'receptionist' },
-    { id:'U-5', name:'Patient P',      role:'patient' }
-  ];
+// ---------- USERS ----------
+repo.users = [
+  {
+    id: 'U-1',
+    name: 'Admin A',
+    email: 'admin@demo.local',
+    roles: ['admin'],
+    verified: true,
+    password_hash: '',
+    created_at: now().toISOString(),
+  },
+  {
+    id: 'U-2',
+    name: 'Nurse N',
+    email: 'nurse@demo.local',
+    roles: ['nurse'],
+    verified: true,
+    password_hash: '',
+    created_at: now().toISOString(),
+  },
+  {
+    id: 'U-3',
+    name: 'Doctor D',
+    email: 'doctor@demo.local',
+    roles: ['doctor'],
+    verified: true,
+    password_hash: '',
+    created_at: now().toISOString(),
+  },
+  {
+    id: 'U-4',
+    name: 'Receptionist R',
+    email: 'reception@demo.local',
+    roles: ['receptionist'],
+    verified: true,
+    password_hash: '',
+    created_at: now().toISOString(),
+  },
+  {
+    id: 'U-5',
+    name: 'Patient P',
+    email: 'patient@demo.local',
+    roles: ['patient'],
+    verified: false,
+    password_hash: '',
+    created_at: now().toISOString(),
+  },
+];
+
 
   console.log('[gen]',
     'donors:', repo.donors.length,

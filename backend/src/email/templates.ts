@@ -1,7 +1,11 @@
-type TemplateFn = (payload: any) => { subject: string; html: string; text?: string };
+type TemplateFn<T = any> = (payload: T) => { subject: string; html: string; text?: string };
+
+// Optional base URL for links in emails.
+// If not set, fall back to localhost backend.
+const BASE = process.env.PUBLIC_BASE_URL || 'http://localhost:3001';
 
 export const Templates = {
-  low_inventory: (p: { blood_type: string; count: number; min: number }) => {
+  low_inventory: ((p: { blood_type: string; count: number; min: number }) => {
     const subject = `Low inventory: ${p.blood_type} (${p.count}/${p.min})`;
     const html = `
       <div style="font-family:Arial,Helvetica,sans-serif">
@@ -13,9 +17,9 @@ export const Templates = {
       </div>`;
     const text = `Low inventory: ${p.blood_type} (${p.count}/${p.min})`;
     return { subject, html, text };
-  },
+  }) as TemplateFn,
 
-  urgent_request: (p: { request_id: string }) => {
+  urgent_request: ((p: { request_id: string }) => {
     const subject = `Urgent request ${p.request_id}`;
     const html = `
       <div style="font-family:Arial,Helvetica,sans-serif">
@@ -25,10 +29,22 @@ export const Templates = {
       </div>`;
     const text = `Urgent request ${p.request_id}`;
     return { subject, html, text };
-  },
+  }) as TemplateFn,
+
+  verify_email: ((p: { email: string; token: string }) => {
+    const link = `${BASE}/api/auth/verify?token=${encodeURIComponent(p.token)}`;
+    const subject = `Verify your email for Blood & Organ`;
+    const html = `
+      <div style="font-family:Arial,Helvetica,sans-serif">
+        <h2>Verify your email</h2>
+        <p>Hello ${p.email}, please verify your email by clicking the button below.</p>
+        <p><a href="${link}" style="background:#1976d2;color:#fff;padding:10px 14px;border-radius:6px;text-decoration:none">Verify Email</a></p>
+        <p>If the button doesn’t work, copy & paste this link:<br /><code>${link}</code></p>
+      </div>`;
+    const text = `Verify your email: ${link}`;
+    return { subject, html, text };
+  }) as TemplateFn,
 } as const;
 
 export type TemplateKey = keyof typeof Templates;
-
-// Export default too, so either import style works
 export default Templates;

@@ -5,6 +5,7 @@ import { PERMS } from '@/utils/roles';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { logout, selectAuth } from '@/features/auth/authSlice';
 
+
 export default function Nav() {
   const loc = useLocation();
   const dispatch = useAppDispatch();
@@ -29,7 +30,7 @@ export default function Nav() {
             <RoleGuard anyOf={PERMS.VIEW_INVENTORY}><Btn to="/inventory/blood">Blood</Btn></RoleGuard>
             <RoleGuard anyOf={PERMS.VIEW_INVENTORY}><Btn to="/inventory/organs">Organs</Btn></RoleGuard>
             <RoleGuard anyOf={PERMS.VIEW_FRIDGES}><Btn to="/fridges">Fridges</Btn></RoleGuard>
-
+<RoleGuard anyOf={['admin']}>  <Btn to="/control-room">Control Room</Btn> </RoleGuard>
             <Typography variant="body2" sx={{ mx: 2, opacity: 0.8 }}>
               {user.name} ({roles.join(', ')})
             </Typography>

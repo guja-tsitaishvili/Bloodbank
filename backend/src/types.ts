@@ -1,5 +1,6 @@
+// types.ts  (replace file with this updated version)
 export type ID = string;
-
+  //ლოკაცია lat , lng 
 export type Location = { city: string; lat: number; lng: number } | null;
 
 export type Donor = {
@@ -10,6 +11,7 @@ export type Donor = {
 };
 
 export type BloodUnitStatus = 'available' | 'reserved' | 'used';
+
 export type BloodUnit = {
   id: ID;
   blood_type: Donor['blood_type'];
@@ -18,6 +20,11 @@ export type BloodUnit = {
   status: BloodUnitStatus;
   storage_location?: string;
   fridge_id?: ID;
+
+  /** NEW: logistics / concurrency */
+  site_id?: ID;           // derived from fridge's site
+  reservation_id?: ID;    // if reserved, link to Reservation.id
+  version?: number;       // optimistic concurrency counter
 };
 
 export type OrganStatus = 'available' | 'expired' | 'unavailable';
@@ -52,6 +59,14 @@ export type Request = RequestBlood | RequestOrgan;
 export type MatchBlood = { donor: Donor; score: number };
 export type MatchOrgan = { organ: Organ; score: number };
 
+/** NEW: Sites (hospitals/locations) */
+export type Site = {
+  id: ID;          // e.g. 'S-TBILISI'
+  name: string;    // e.g. 'Tbilisi General'
+  city: string;    // for display/geo later
+};
+
+/** Fridge extended to carry site ownership */
 export type Fridge = {
   id: ID;
   name: string;
@@ -62,8 +77,11 @@ export type Fridge = {
   temp_min_c: number;
   temp_max_c: number;
   last_maintained_at: string; // ISO
-};
 
+ 
+  site_id?: ID;
+};
+ // this is used to display sensor data, temperature door events energy 
 export type FridgeReading = {
   id: ID;
   fridge_id: ID;
@@ -72,6 +90,23 @@ export type FridgeReading = {
   door_open?: boolean;
   energy_kwh?: number;
 };
+
+/*Reservation (soft lock before packaging/shipping) */
+export type ReservationState = 'active' | 'cancelled' | 'expired' | 'fulfilled';
+export type Reservation = {
+  id: ID;
+  source_site_id: ID;
+  target_site_id: ID;
+  unit_ids: ID[];
+  created_at: string;   // ISO
+  expires_at: string;   // ISO (auto-release)
+  state: ReservationState;
+  version: number;  //
+  client_token?: string; // idempotency key supporst idempotency client token and currency
+};
+//Reads the record with its current version. da versias cvlis , tu udris versiebi mashin safe, tu ara reject, da mere;
+
+
 
 /** Roles for auth */
 export type Role = 'admin' | 'doctor' | 'nurse' | 'receptionist' | 'patient' | 'user';
@@ -85,8 +120,9 @@ export type AuthUser = {
   verified: boolean;
   password_hash: string;
   created_at: string; // ISO
-};
-
+}; 
+//AuthUser is full DB record (with password_hash).
+//PublicUser hides sensitive fields when sending to clients (Omit utility type).
 /** What we return to clients */
 export type PublicUser = Omit<AuthUser, 'password_hash'>;
 
@@ -99,7 +135,8 @@ export type VerificationToken = {
   used: boolean;
 };
 
-export type RepoStore = {
+/** Repo */
+export type RepoStore = { //centraluri memory database schema, 
   donors: Donor[];
   requests: Request[];
   bloodUnits: BloodUnit[];
@@ -110,4 +147,9 @@ export type RepoStore = {
   fridge_maintenance: any[];
   users: AuthUser[];
   verification_tokens: VerificationToken[];
-};
+
+  /** NEW containers */
+  sites: Site[];
+  reservations: Reservation[];
+}; 
+// iso - date format 

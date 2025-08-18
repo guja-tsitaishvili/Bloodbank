@@ -65,5 +65,13 @@ export const FridgeAPI = {
     api.get<T>(`/fridges/${id}/energy`, { params: { year, month } }),
   status: <T = unknown>(id: string | number) => api.get<T>(`/fridges/${id}/status`),
 };
-
+export const RebalAPI = {
+  sites:   <T = unknown>() => api.get<T>('/rebal/sites'),
+  plan:    <T = unknown>(site?: string) => api.get<T>('/rebal/plan', { params: site ? { site } : {} }),
+  active:  <T = unknown>(site?: string) => api.get<T>('/rebal/active', { params: site ? { site } : {} }),
+  reserve: <T = unknown>(payload: { sourceSiteId: string; targetSiteId: string; unitIds: string[]; holdMinutes?: number; clientToken?: string; }) =>
+              api.post<T>('/rebal/reserve', payload),
+  cancel:  <T = unknown>(reservationId: string) =>
+              api.post<T>('/rebal/cancel-reservation', { reservationId }),
+};
 export default api;

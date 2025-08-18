@@ -11,6 +11,8 @@ import Nav from '@/components/Nav';
 import Fridges from '@/pages/Fridges';
 import FridgeDetails from '@/pages/FridgeDetails';
 // imports:
+import DevLogin from '@/pages/DevLogin';
+import ControlRoom from '@/pages/ControlRoom';
 import Register from './pages/Register';
 import VerifyEmail from './pages/VerifyEmail';
 import Login from '@/pages/Login';
@@ -27,6 +29,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/login" element={<Login />} />
+          <Route path="/dev-login" element={<DevLogin />} />
           <Route path="/unauthorized" element={<Unauthorized />} />
 <Route path="/register" element={<Register />} />
 <Route path="/verify-email" element={<VerifyEmail />} />
@@ -92,6 +95,15 @@ export default function App() {
               </RequireAuth>
             }
           />
+
+          <Route
+  path="/control-room"
+  element={
+    <RequireAuth roles={[ROLES.ADMIN]}>
+      <ControlRoom />
+    </RequireAuth>
+  }
+/>
         </Routes>
       </Container>
     </AppLayout>

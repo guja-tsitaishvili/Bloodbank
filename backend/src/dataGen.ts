@@ -1,7 +1,8 @@
+// dataGen.ts  (replace file with this updated version)
 import { repo } from './repo.js';
 import { nanoid } from 'nanoid';
 import seedrandom from 'seedrandom';
-import type { Donor, Fridge } from './types.js';
+import type { Donor, Fridge, Site } from './types.js';
 
 const now = () => new Date();
 const addDays  = (d: Date, n: number) => new Date(d.getTime() + n * 24 * 60 * 60 * 1000);
@@ -11,6 +12,12 @@ const TBILISI = { city: 'Tbilisi', lat: 41.7151, lng: 44.8271 };
 const KUTAISI = { city: 'Kutaisi',  lat: 42.2679, lng: 42.6946 };
 const BATUMI  = { city: 'Batumi',   lat: 41.6168, lng: 41.6367 };
 const CITIES = [TBILISI, KUTAISI, BATUMI] as const;
+
+const SITES: Site[] = [
+  { id: 'S-TBS', name: 'Tbilisi General', city: 'Tbilisi' },
+  { id: 'S-KUT', name: 'Kutaisi Central', city: 'Kutaisi' },
+  { id: 'S-BAT', name: 'Batumi Regional', city: 'Batumi' },
+];
 
 export function generate(opts: { seed?: string; counts?: { fridges: number; donors: number } } = {}): void {
   const { seed = 'demo-1', counts = { fridges: 3, donors: 8 } } = opts;
@@ -28,9 +35,15 @@ export function generate(opts: { seed?: string; counts?: { fridges: number; dono
   repo.fridges = [];
   repo.fridge_readings = [];
   repo.users = [];
+  repo.sites = [];
+  repo.reservations = [];
+
+  // ---------- SITES ----------
+  repo.sites = [...SITES];
 
   // ---------- FRIDGES ----------
   for (let i = 1; i <= counts.fridges; i++) {
+    const site = repo.sites[(i - 1) % repo.sites.length];
     const f: Fridge = {
       id: `F-${i}`,
       name: `Fridge-${i}`,
@@ -40,7 +53,8 @@ export function generate(opts: { seed?: string; counts?: { fridges: number; dono
       temperature_c: +(3 + R(0, 3)).toFixed(1),
       temp_min_c: 2.0,
       temp_max_c: 6.0,
-      last_maintained_at: addDays(now(), -Ri(0, 30)).toISOString()
+      last_maintained_at: addDays(now(), -Ri(0, 30)).toISOString(),
+      site_id: site.id, // NEW
     };
     repo.fridges.push(f);
   }
@@ -97,7 +111,9 @@ export function generate(opts: { seed?: string; counts?: { fridges: number; dono
         expires_at: new Date(expiresAt).toISOString(),
         status: 'available',
         storage_location: fridge.name,
-        fridge_id: fridge.id
+        fridge_id: fridge.id,
+        site_id: fridge.site_id, // NEW
+        version: 0,              // NEW
       });
       idx++;
     }
@@ -124,57 +140,16 @@ export function generate(opts: { seed?: string; counts?: { fridges: number; dono
   ];
 
   // ---------- USERS ----------
-// ---------- USERS ----------
-repo.users = [
-  {
-    id: 'U-1',
-    name: 'Admin A',
-    email: 'admin@demo.local',
-    roles: ['admin'],
-    verified: true,
-    password_hash: '',
-    created_at: now().toISOString(),
-  },
-  {
-    id: 'U-2',
-    name: 'Nurse N',
-    email: 'nurse@demo.local',
-    roles: ['nurse'],
-    verified: true,
-    password_hash: '',
-    created_at: now().toISOString(),
-  },
-  {
-    id: 'U-3',
-    name: 'Doctor D',
-    email: 'doctor@demo.local',
-    roles: ['doctor'],
-    verified: true,
-    password_hash: '',
-    created_at: now().toISOString(),
-  },
-  {
-    id: 'U-4',
-    name: 'Receptionist R',
-    email: 'reception@demo.local',
-    roles: ['receptionist'],
-    verified: true,
-    password_hash: '',
-    created_at: now().toISOString(),
-  },
-  {
-    id: 'U-5',
-    name: 'Patient P',
-    email: 'patient@demo.local',
-    roles: ['patient'],
-    verified: false,
-    password_hash: '',
-    created_at: now().toISOString(),
-  },
-];
-
+  repo.users = [
+    { id: 'U-1', name: 'Admin A', email: 'admin@demo.local', roles: ['admin'], verified: true, password_hash: '', created_at: now().toISOString() },
+    { id: 'U-2', name: 'Nurse N', email: 'nurse@demo.local', roles: ['nurse'], verified: true, password_hash: '', created_at: now().toISOString() },
+    { id: 'U-3', name: 'Doctor D', email: 'doctor@demo.local', roles: ['doctor'], verified: true, password_hash: '', created_at: now().toISOString() },
+    { id: 'U-4', name: 'Receptionist R', email: 'reception@demo.local', roles: ['receptionist'], verified: true, password_hash: '', created_at: now().toISOString() },
+    { id: 'U-5', name: 'Patient P', email: 'patient@demo.local', roles: ['patient'], verified: false, password_hash: '', created_at: now().toISOString() },
+  ];
 
   console.log('[gen]',
+    'sites:', repo.sites.length,
     'donors:', repo.donors.length,
     'requests:', repo.requests.length,
     'bloodUnits:', repo.bloodUnits.length,

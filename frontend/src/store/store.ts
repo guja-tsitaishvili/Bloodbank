@@ -7,6 +7,7 @@ import inventory from '@/features/inventory/inventorySlice';
 import fridges   from '@/features/fridges/fridgesSlice';
 import sim       from '@/store/simSlice';
 import auth      from '@/features/auth/authSlice';
+import rebal from '@/features/rebal/rebalSlice';
 
 export const store = configureStore({
   reducer: {
@@ -16,6 +17,7 @@ export const store = configureStore({
     fridges,
     sim,
     auth,
+    rebal,
   },
 });
 
